@@ -1,12 +1,26 @@
 # 다시찾음 AI Matching Service
 
 분실물과 습득물 후보의 텍스트, 이미지, 속성, 날짜, 위치를 비교해
-상위 후보를 반환하는 FastAPI 서비스입니다.
+먼저 확인할 후보를 추천하는 FastAPI 서비스입니다. 적합도는 유사성을 나타내는 참고 점수입니다.
+최종 소유권은 보관 경찰관서에서 확인합니다.
+
+## 어디서 시작하나요?
+
+| 목적 | 위치 |
+| --- | --- |
+| 현재 순위 API와 점수 계산 | [main.py](main.py) |
+| 모델 설정, 임베딩 재사용, 이미지와 문장 인코딩 | [모델 묶음](src/models/bundle.py) · [SigLIP2](src/models/siglip.py) |
+| GPT Vision 특징 추출과 자체 순위 비교 | [실험 8 실행과 결과](docs/experiment8.md) · [OpenAI 연동](src/experiments/vision.py) · [비교 기준](src/experiments/comparison.py) |
+| 초기 모델과 실험 1~4 | [노트북](notebooks/) |
+| 실험 5~7 실행 코드, 저장된 결과 | [스크립트](scripts/) · [실험 결과](results/) |
+
+GPT Vision은 로컬 실험에서만 명시적으로 실행합니다. 순위 API는 OpenAI 키 없이 동작합니다.
+등록 시점의 사진 분석 결과를 재사용하는 방법을 검증하고 있으며, BE와의 실시간 분석 연동은 후속 작업입니다.
 
 ## 설치
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -18,7 +32,9 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-실제 모델을 내려받지 않는 자동 테스트만 실행됩니다.
+단위 테스트는 모델을 내려받거나 유료 API를 호출하지 않습니다.
+OpenAI SDK까지 테스트하려면 먼저 `python -m pip install -r requirements-vision.txt`를 실행하세요.
+실제 순위 계산을 처음 실행할 때는 공개 모델 두 개를 내려받으므로 약 4GB 이상의 여유 공간이 필요합니다.
 
 ## API 실행
 
@@ -35,9 +51,9 @@ uvicorn main:app --reload --port 8001
 ## 텍스트 필드 역할
 
 - `description`: 사용자가 입력하거나 경찰청에서 제공한 원문
-- `visualText`: 이미지와 비교하기 위해 사람이 직접 정리한 시각적 설명
+- `visualText`: 이미지와 비교하기 위해 정리한 외형 설명
 
-현재는 LLM 전처리를 사용하지 않으며 `visualText`를 직접 입력합니다.
+순위 API 호출자가 `visualText`를 전달합니다. 실험 8에서는 규칙으로 만든 문장에 사진에서 추출한 특징을 추가해 비교합니다.
 `visualText`는 BGE-M3 텍스트 점수에 중복 반영하지 않고 SigLIP2
 이미지-텍스트 점수에만 사용합니다.
 
@@ -45,8 +61,8 @@ uvicorn main:app --reload --port 8001
 
 가능한 입력에 따라 두 방향을 계산하고, 둘 다 있으면 평균을 사용합니다.
 
-1. 검색물 `visualText`와 후보 이미지
-2. 검색물 이미지와 후보 `visualText`
+1. 수색카드 `visualText`와 후보 이미지
+2. 수색카드 이미지와 후보 `visualText`
 
 이미지나 `visualText`가 없거나 읽지 못하면 해당 점수만 제외하고 나머지
 점수의 가중치를 자동으로 재정규화합니다.
@@ -62,8 +78,7 @@ date        0.10
 location    0.05
 ```
 
-`imageText`는 동일 물품을 확정하는 값이 아니라 상위 후보 검색을 돕는
-보조 점수입니다.
+`imageText`는 상위 후보 검색을 돕는 보조 점수입니다.
 
 ## 문장 하나로 후보 이미지 순위화
 
