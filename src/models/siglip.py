@@ -5,7 +5,6 @@ from typing import Optional
 import torch
 import torch.nn.functional as F
 from PIL import Image
-from transformers import AutoModel, AutoProcessor
 
 
 SIGLIP_MODEL_NAME = "google/siglip2-base-patch16-224"
@@ -45,10 +44,12 @@ class SigLIP2Encoder:
         model_name: str = SIGLIP_MODEL_NAME,
         device: Optional[str] = None,
     ) -> None:
+        from transformers import AutoModel, AutoProcessor
+
         self.model_name = model_name
         self.device = device or self._resolve_device()
 
-        self.processor = AutoProcessor.from_pretrained(model_name)
+        self.processor = AutoProcessor.from_pretrained(model_name, use_fast=False)
         self.model = AutoModel.from_pretrained(model_name).to(self.device)
         self.model.eval()
 
@@ -101,6 +102,7 @@ class SigLIP2Encoder:
         inputs = self.processor(
             text=[text],
             padding="max_length",
+            max_length=self.model.config.text_config.max_position_embeddings,
             truncation=True,
             return_tensors="pt",
         )
