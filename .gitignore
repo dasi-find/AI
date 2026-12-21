@@ -17,3 +17,5 @@ smoke_test_baseline.txt
 result_*.txt
 results/text_to_image_ranking*.json
 .DS_Store
+/wallet_dataset/
+/wallet_dataset_crop/
