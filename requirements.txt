@@ -3,10 +3,11 @@ uvicorn[standard]
 pydantic
 pydantic-settings
 python-dotenv
-sentence-transformers
-transformers
+sentence-transformers>=4,<6
+transformers>=4.52,<5
 sentencepiece
-torch
+torch>=2.6
+torchvision
 Pillow
 numpy
 pandas
