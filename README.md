@@ -32,6 +32,22 @@ uvicorn main:app --reload --port 8001
 
 요청 예시는 `sample_request.example.json`에서 확인할 수 있습니다.
 
+## API와 모델 실험 구분하기
+
+서비스는 [main.py](main.py)에서 실행합니다. [실험 실행 안내](scripts/README.md)에서
+실험별 입력 데이터와 결과 위치를 확인할 수 있습니다.
+로컬 API가 준비되면 다음 두 명령으로 60건의 예시 요청을 만들어 전송할 수 있습니다.
+
+```bash
+python -m scripts.build_sample_request
+python -m scripts.smoke_test
+```
+
+`DATASET_DIR`에는 `all_items_60.jsonl`과 해당 사진이 있는 폴더를 지정합니다.
+이 점검은 같은 물건을 검색과 후보에 함께 넣어 연결 상태를 확인하는 용도입니다.
+전국 대상 정확도 평가에는 별도의 데이터가 필요합니다.
+적합도는 확인 순서를 정하는 참고 점수이며 최종 소유권은 보관기관에서 확인합니다.
+
 ## 텍스트 필드 역할
 
 - `description`: 사용자가 입력하거나 경찰청에서 제공한 원문
