@@ -1,4 +1,4 @@
-# 다시찾음 AI Matching Service
+# Refind AI Matching Service
 
 분실물과 습득물 후보의 텍스트, 이미지, 속성, 날짜, 위치를 비교해
 먼저 확인할 후보를 추천하는 FastAPI 서비스입니다. 적합도는 유사성을 나타내는 참고 점수입니다.
@@ -8,14 +8,14 @@
 
 | 목적 | 위치 |
 | --- | --- |
+| 등록 전 수색카드 분석 | [텍스트 처리와 API](src/search_card_analysis.py) · [요청·응답 예시와 검증](tests/test_search_card_analysis.py) |
 | 현재 순위 API와 점수 계산 | [main.py](main.py) |
 | 모델 설정, 임베딩 재사용, 이미지와 문장 인코딩 | [모델 묶음](src/models/bundle.py) · [SigLIP2](src/models/siglip.py) |
 | GPT Vision 특징 추출과 자체 순위 비교 | [실험 8 실행과 결과](docs/experiment8.md) · [OpenAI 연동](src/experiments/vision.py) · [비교 기준](src/experiments/comparison.py) |
 | 초기 모델과 실험 1~4 | [노트북](notebooks/) |
 | 실험 5~7 실행 코드, 저장된 결과 | [스크립트](scripts/) · [실험 결과](results/) |
 
-GPT Vision은 로컬 실험에서만 명시적으로 실행합니다. 순위 API는 OpenAI 키 없이 동작합니다.
-등록 시점의 사진 분석 결과를 재사용하는 방법을 검증하고 있으며, BE와의 실시간 분석 연동은 후속 작업입니다.
+등록 전 분석과 후보 순위 계산은 OpenAI 키 없이 동작합니다. GPT Vision은 별도의 로컬 실험에서만 명시적으로 실행합니다.
 
 ## 설치
 
@@ -43,9 +43,20 @@ uvicorn main:app --reload --port 8001
 ```
 
 - 상태 확인: `GET http://127.0.0.1:8001/health`
+- 수색카드 분석: `POST http://127.0.0.1:8001/internal/v1/search-card-analyses`
 - 후보 순위: `POST http://127.0.0.1:8001/v1/rankings`
 - API 문서: `http://127.0.0.1:8001/docs`
 
+BE를 실행할 때 `AI_ANALYSIS_BASE_URL=http://127.0.0.1:8001`로 설정합니다.
+브라우저는 BE에 분석을 요청하고, BE가 분석 결과를 저장한 뒤 `analysisId`를 발급합니다.
+
+현재 분석 방식인 `text-rules-v1`은 입력한 물품명과 특징에서 재질 표현을 찾아 제안하고
+중복 색상과 공백을 정리합니다. 특징은 BE 저장 한도에 맞춰 UTF-16 기준 500단위씩
+나누므로 표시할 때 순서대로 이어 붙입니다. 사진이 없으면 `images: []`로 요청합니다.
+사진을 첨부해도 다운로드나 OCR을 수행하지 않으며 `ocrText`는 항상 `null`입니다.
+형식이 잘못된 요청에는 원문을 포함하지 않는 HTTP 422 응답을 반환합니다.
+
+등록 전 분석은 후보를 생성하지 않습니다. 순위 API에는 별도 후보 목록이 필요하며
 요청 예시는 `sample_request.example.json`에서 확인할 수 있습니다.
 
 ## API와 모델 실험 구분하기

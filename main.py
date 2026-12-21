@@ -5,10 +5,14 @@ from datetime import datetime
 from typing import Any
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from src.models.bundle import DEVICE, models, settings
+from src.search_card_analysis import analyze_card, router as analysis_router
 
 
 # =========================================================
@@ -810,9 +814,18 @@ def rank_all_items(
 # =========================================================
 
 app = FastAPI(
-    title="다시찾음 AI Matching Service",
+    title="Refind AI Matching Service",
     version="0.2.0",
 )
+app.include_router(analysis_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.scope.get("endpoint") is analyze_card:
+        # 기본 오류 응답의 input 필드로 서명 URL과 분실 장소가 노출되지 않게 한다.
+        return JSONResponse(status_code=422, content={"detail": "Invalid search card"})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.get("/health")
