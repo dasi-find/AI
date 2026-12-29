@@ -34,6 +34,8 @@ def captured(monkeypatch):
     bundle._siglip = Model()
     monkeypatch.setattr(bundle, "text_embedding", lambda _: np.array([0, 1]))
     monkeypatch.setattr(bundle, "visual_text_embedding", lambda _: np.array([1, 0]))
+    monkeypatch.setattr(bundle, "found_text_embedding", bundle.text_embedding)
+    monkeypatch.setattr(bundle, "found_visual_text_embedding", bundle.visual_text_embedding)
     monkeypatch.setattr(main, "models", bundle)
     return seen
 
@@ -77,15 +79,54 @@ def test_ambiguous_background_keeps_complete_image(captured):
 
 
 def test_fallback_and_reuse_do_not_need_path_or_url(captured):
-    data = photo()
+    data, public = photo(), photo("green")
     for _ in range(2):
-        response = rank({"imageBase64": "bad!"}, {"imageBase64": data})
+        response = rank({"imageBase64": "bad!"}, {"imageBase64": public})
         hit = response.json()["topCandidates"][0]
         assert hit["scores"]["image"] is None and hit["finalScore"] == 1.0
-        response = rank({"imageBase64": data}, {"imageBase64": data})
+        response = rank({"imageBase64": data}, {"imageBase64": public})
         assert response.json()["topCandidates"][0]["scores"]["image"] == 1.0
-    assert len(captured) == 1
+    # Public candidate once, private card twice. No shared cache for either user request.
+    assert len(captured) == 3
+    assert captured[0].tobytes() != captured[1].tobytes() == captured[2].tobytes()
     assert data not in repr(main.SearchItem(searchId="q", imageBase64=data))
+
+
+def test_search_text_visual_description_and_legacy_path_are_request_local(monkeypatch, tmp_path):
+    texts, descriptions, photos = [], [], []
+
+    class Encoder:
+        def encode(self, text, **kwargs):
+            texts.append(text)
+            return [1., 0.]
+
+        def encode_text(self, text):
+            descriptions.append(text)
+            return torch.tensor([1., 0.])
+
+        def encode_image(self, image):
+            photos.append(image.getpixel((0, 0)))
+            return torch.tensor([1., 0.])
+
+    bundle = ModelBundle()
+    bundle._siglip = bundle._text_model = Encoder()
+    monkeypatch.setattr(main, "models", bundle)
+    card = tmp_path / "private.png"
+    found = tmp_path / "public.png"
+    Image.new("RGB", (32, 32), "green").save(found)
+    for color in ("red", "blue"):
+        Image.new("RGB", (32, 32), color).save(card)
+        response = rank(
+            {"description": "개인 설명", "visualText": "내 장식", "imagePath": str(card)},
+            {"description": "공용 설명", "visualText": "공용 장식", "imagePath": str(found)},
+        )
+        scores = response.json()["topCandidates"][0]["scores"]
+        assert scores["text"] == scores["image"] == scores["imageText"] == 1.0
+    assert sum("개인 설명" in text for text in texts) == 2
+    assert sum("공용 설명" in text for text in texts) == 1
+    assert descriptions.count("내 장식") == 2
+    assert descriptions.count("공용 장식") == 1
+    assert sorted(photos) == [(0, 0, 255), (0, 128, 0), (255, 0, 0)]
 
 
 @pytest.mark.parametrize("bad", [
@@ -101,7 +142,7 @@ def test_invalid_found_photo_keeps_one_valid_direction(captured, bad):
     assert len(captured) == 1
 
 
-def test_cached_upload_does_not_bypass_stricter_found_format(captured):
+def test_private_upload_does_not_bypass_stricter_found_format(captured):
     png = photo(fmt="PNG")
     response = rank({"imageBase64": png}, {"imageBase64": png, "visualText": "지갑"})
     assert response.json()["modelVersion"].endswith("|roi-v1")

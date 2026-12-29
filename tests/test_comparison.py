@@ -50,12 +50,15 @@ def local(monkeypatch):
     other = np.array([0.0, 1.0])
     monkeypatch.setattr(main.models, "text_embedding", lambda t: one)
     monkeypatch.setattr(main.models, "image_embedding", lambda ref: one)
+    monkeypatch.setattr(main.models, "found_text_embedding", lambda t: one)
+    monkeypatch.setattr(main.models, "found_image_embedding", lambda ref: one)
 
     def encode(text):
         seen.append(text)
         return one if "별" in text else other
 
     monkeypatch.setattr(main.models, "visual_text_embedding", encode)
+    monkeypatch.setattr(main.models, "found_visual_text_embedding", encode)
     return seen
 
 
@@ -106,7 +109,7 @@ def test_replay_and_multi_positive_recall(dataset, local):
 
 
 def test_image_model_failure_does_not_look_like_a_tie(dataset, local, monkeypatch):
-    monkeypatch.setattr(main.models, "image_embedding", lambda _: None)
+    monkeypatch.setattr(main.models, "found_image_embedding", lambda _: None)
     spy = Spy()
     with pytest.raises(RuntimeError):
         compare(prepare(dataset), vision=spy)
