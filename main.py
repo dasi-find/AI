@@ -374,7 +374,8 @@ def safe_image_embedding(
         if item.imageBase64 is not None:
             return models.inline_embedding(item.imageBase64, found=isinstance(item, FoundItem))
         reference = item.imagePath or item.imageUrl
-        return models.image_embedding(reference) if reference else None
+        encode = models.found_image_embedding if isinstance(item, FoundItem) else models.image_embedding
+        return encode(reference) if reference else None
     except Exception:
         # 이미지 파일 누락, 손상 또는 다운로드 실패 시
         # 전체 요청을 실패시키지 않고 이미지 없음으로 처리합니다.
@@ -393,15 +394,16 @@ def visual_text_value(
 
 
 def safe_visual_text_embedding(
-    visual_text: str | None,
+    item: SearchItem | FoundItem,
 ) -> np.ndarray | None:
+    visual_text = visual_text_value(item)
     if not visual_text:
         return None
 
     try:
-        return models.visual_text_embedding(
-            visual_text
-        )
+        if isinstance(item, FoundItem):
+            return models.found_visual_text_embedding(visual_text)
+        return models.visual_text_embedding(visual_text)
     except Exception:
         # 이미지-텍스트 점수는 보조 점수입니다.
         # 모델 로딩 또는 인코딩 실패 시 다른 점수만 사용합니다.
@@ -570,11 +572,7 @@ def rank_all_items(
             query_text_vector is not None
             and candidate_text
         ):
-            candidate_text_vector = (
-                models.text_embedding(
-                    candidate_text
-                )
-            )
+            candidate_text_vector = models.found_text_embedding(candidate_text)
 
             text_similarity = cosine_score(
                 query_text_vector,
@@ -599,11 +597,7 @@ def rank_all_items(
         ) = None
 
         if query_image_vector is not None:
-            candidate_visual_text_vector = (
-                safe_visual_text_embedding(
-                    visual_text_value(candidate)
-                )
-            )
+            candidate_visual_text_vector = safe_visual_text_embedding(candidate)
 
         search_text_to_candidate_image: (
             float | None
@@ -614,11 +608,7 @@ def rank_all_items(
             and candidate_image_vector is not None
         ):
             if not query_visual_text_embedding_attempted:
-                query_visual_text_vector = (
-                    safe_visual_text_embedding(
-                        query_visual_text
-                    )
-                )
+                query_visual_text_vector = safe_visual_text_embedding(query)
                 query_visual_text_embedding_attempted = True
 
         if (

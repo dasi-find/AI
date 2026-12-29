@@ -8,6 +8,11 @@ import main
 client = TestClient(main.app)
 
 
+def stub_text(monkeypatch, encode):
+    monkeypatch.setattr(main.models, "text_embedding", encode)
+    monkeypatch.setattr(main.models, "found_text_embedding", encode)
+
+
 def test_health():
     response = client.get("/health")
 
@@ -74,11 +79,7 @@ def test_full_ranking_without_real_models(monkeypatch):
             dtype=np.float32,
         )
 
-    monkeypatch.setattr(
-        main.models,
-        "text_embedding",
-        fake_text_embedding,
-    )
+    stub_text(monkeypatch, fake_text_embedding)
 
     response = client.post(
         "/v1/rankings",
@@ -120,9 +121,8 @@ def test_full_ranking_without_real_models(monkeypatch):
 
 
 def test_excluded_item_is_not_displayed(monkeypatch):
-    monkeypatch.setattr(
-        main.models,
-        "text_embedding",
+    stub_text(
+        monkeypatch,
         lambda text: np.array(
             [1.0, 0.0],
             dtype=np.float32,
@@ -205,7 +205,7 @@ def test_search_visual_text_ranks_candidate_images(
 
     monkeypatch.setattr(
         main.models,
-        "image_embedding",
+        "found_image_embedding",
         lambda reference: image_vectors[reference],
     )
 
@@ -274,7 +274,7 @@ def test_search_image_ranks_candidate_visual_text(
 
     monkeypatch.setattr(
         main.models,
-        "visual_text_embedding",
+        "found_visual_text_embedding",
         fake_visual_text_embedding,
     )
 
@@ -318,9 +318,8 @@ def test_search_image_ranks_candidate_visual_text(
 def test_invalid_image_keeps_other_scores_available(
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        main.models,
-        "text_embedding",
+    stub_text(
+        monkeypatch,
         lambda text: np.array(
             [1.0, 0.0],
             dtype=np.float32,
@@ -332,7 +331,7 @@ def test_invalid_image_keeps_other_scores_available(
 
     monkeypatch.setattr(
         main.models,
-        "image_embedding",
+        "found_image_embedding",
         fail_image_embedding,
     )
 
@@ -369,9 +368,8 @@ def test_invalid_image_keeps_other_scores_available(
 def test_visual_text_does_not_load_siglip_without_images(
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        main.models,
-        "text_embedding",
+    stub_text(
+        monkeypatch,
         lambda text: np.array(
             [1.0, 0.0],
             dtype=np.float32,
@@ -393,6 +391,7 @@ def test_visual_text_does_not_load_siglip_without_images(
         "visual_text_embedding",
         track_calls,
     )
+    monkeypatch.setattr(main.models, "found_visual_text_embedding", track_calls)
 
     response = client.post(
         "/v1/rankings",

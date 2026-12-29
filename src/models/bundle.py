@@ -72,11 +72,11 @@ class ModelBundle:
         self._text_model_lock = threading.Lock()
         self._image_model_lock = threading.Lock()
         self._inline_lock = threading.Lock()
-        self._inline_vectors: OrderedDict[bytes, tuple[np.ndarray, bool]] = OrderedDict()
-        # 캐시는 요청 단위가 아니라 모델 묶음 단위로 관리한다.
-        self.text_embedding = lru_cache(maxsize=50000)(self.text_embedding)
-        self.image_embedding = lru_cache(maxsize=10000)(self.image_embedding)
-        self.visual_text_embedding = lru_cache(maxsize=50000)(self.visual_text_embedding)
+        self._found_vectors: OrderedDict[bytes, np.ndarray] = OrderedDict()
+        # Only public listings may outlive a request. An LRU retains its input strings too.
+        self.found_text_embedding = lru_cache(maxsize=50000)(self.text_embedding)
+        self.found_image_embedding = lru_cache(maxsize=10000)(self.image_embedding)
+        self.found_visual_text_embedding = lru_cache(maxsize=50000)(self.visual_text_embedding)
 
     @property
     def text_model(self) -> SentenceTransformer:
@@ -145,19 +145,19 @@ class ModelBundle:
 
     def inline_embedding(self, encoded: str, *, found: bool) -> np.ndarray:
         raw = decode_photo(encoded, found=found)
-        key = hashlib.sha256(raw).digest()
         with self._inline_lock:
-            cached = self._inline_vectors.get(key)
-            if cached is not None and (not found or cached[1]):
-                self._inline_vectors.move_to_end(key)
-                return cached[0]
-            # A card-only hit has not yet passed the stricter police JPEG limits.
-            with read_photo(raw, found=found) as image:
-                vector = cached[0] if cached else self.siglip.encode_image(image).numpy().astype(np.float32)
-            self._inline_vectors[key] = vector, found
-            self._inline_vectors.move_to_end(key)
-            if len(self._inline_vectors) > 1024:
-                self._inline_vectors.popitem(last=False)
+            if not found:
+                with read_photo(raw, found=False) as image:
+                    return self.siglip.encode_image(image).numpy().astype(np.float32)
+            key = hashlib.sha256(raw).digest()
+            if key in self._found_vectors:
+                self._found_vectors.move_to_end(key)
+                return self._found_vectors[key]
+            with read_photo(raw, found=True) as image:
+                vector = self.siglip.encode_image(image).numpy().astype(np.float32)
+            self._found_vectors[key] = vector
+            if len(self._found_vectors) > 1024:
+                self._found_vectors.popitem(last=False)
             return vector
 
     def visual_text_embedding(self, visual_text: str) -> np.ndarray:
