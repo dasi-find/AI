@@ -10,6 +10,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from src.models.bundle import DEVICE, models, settings
 from src.search_card_analysis import analyze_card, router as analysis_router
@@ -39,6 +40,7 @@ class SearchItem(BaseModel):
 
     imagePath: str | None = None
     imageUrl: str | None = None
+    imageBase64: str | None = Field(default=None, repr=False)
 
 
 class FoundItem(BaseModel):
@@ -61,6 +63,7 @@ class FoundItem(BaseModel):
 
     imagePath: str | None = None
     imageUrl: str | None = None
+    imageBase64: str | None = Field(default=None, repr=False)
 
     source: str | None = None
     sourceUrl: str | None = None
@@ -364,20 +367,14 @@ def location_score(
     return None
 
 
-def image_reference(
-    item: SearchItem | FoundItem,
-) -> str | None:
-    return item.imagePath or item.imageUrl
-
-
 def safe_image_embedding(
-    reference: str | None,
+    item: SearchItem | FoundItem,
 ) -> np.ndarray | None:
-    if not reference:
-        return None
-
     try:
-        return models.image_embedding(reference)
+        if item.imageBase64 is not None:
+            return models.inline_embedding(item.imageBase64, found=isinstance(item, FoundItem))
+        reference = item.imagePath or item.imageUrl
+        return models.image_embedding(reference) if reference else None
     except Exception:
         # 이미지 파일 누락, 손상 또는 다운로드 실패 시
         # 전체 요청을 실패시키지 않고 이미지 없음으로 처리합니다.
@@ -542,9 +539,7 @@ def rank_all_items(
         else None
     )
 
-    query_image_vector = safe_image_embedding(
-        image_reference(query)
-    )
+    query_image_vector = safe_image_embedding(query)
 
     query_visual_text = visual_text_value(query)
     query_visual_text_vector: np.ndarray | None = None
@@ -588,11 +583,7 @@ def rank_all_items(
 
         image_similarity: float | None = None
 
-        candidate_image_vector = (
-            safe_image_embedding(
-                image_reference(candidate)
-            )
-        )
+        candidate_image_vector = safe_image_embedding(candidate)
 
         if (
             query_image_vector is not None
@@ -805,6 +796,7 @@ def rank_all_items(
             f"siglip2:{settings.image_model_name}"
             f"|bge-m3:{settings.text_model_name}"
             "|fixed-cosine-v0.2"
+            + ("|roi-v1" if any(item.imageBase64 is not None for item in (query, *request.candidates)) else "")
         ),
     }
 
@@ -813,11 +805,39 @@ def rank_all_items(
 # FastAPI
 # =========================================================
 
+class RankingBodyLimit:
+    """Bound JSON before parsing, even when the caller omits Content-Length."""
+    limit = 26 * 1024**2
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or scope["path"].rstrip("/") != "/v1/rankings":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"0")
+        too_large = JSONResponse(status_code=413, content={"detail": "Ranking request too large"})
+        if not length.isdigit() or len(length) > 12 or int(length) > self.limit:
+            return await too_large(scope, receive, send)
+        size = 0
+
+        async def bounded():
+            nonlocal size
+            message = await receive()
+            size += len(message.get("body", b""))
+            if size > self.limit:
+                raise HTTPException(status_code=413, detail="Ranking request too large")
+            return message
+
+        await self.app(scope, bounded, send)
+
+
 app = FastAPI(
     title="Refind AI Matching Service",
     version="0.2.0",
 )
 app.include_router(analysis_router)
+app.add_middleware(RankingBodyLimit)
 
 
 @app.exception_handler(RequestValidationError)
@@ -825,6 +845,9 @@ async def validation_error(request: Request, exc: RequestValidationError):
     if request.scope.get("endpoint") is analyze_card:
         # 기본 오류 응답의 input 필드로 서명 URL과 분실 장소가 노출되지 않게 한다.
         return JSONResponse(status_code=422, content={"detail": "Invalid search card"})
+    # Keep the original missing-field list for empty requests. Do not echo private fields.
+    if request.scope.get("endpoint") is create_ranking and exc.body:
+        return JSONResponse(status_code=422, content={"detail": "Invalid ranking request"})
     return await request_validation_exception_handler(request, exc)
 
 
@@ -843,6 +866,11 @@ def health() -> dict[str, Any]:
 def create_ranking(
     request: RankingRequest,
 ) -> dict[str, Any]:
+    items = [request.search, *request.candidates]
+    if any(item.imageBase64 is not None for item in items):
+        if len(request.candidates) > 30 or any(item.imageUrl or item.imagePath for item in items):
+            raise HTTPException(status_code=422, detail="Invalid ranking request")
+
     if (
         request.search.status.strip().upper()
         != "ACTIVE"

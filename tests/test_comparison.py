@@ -121,7 +121,7 @@ def test_no_candidate_photo_no_extra_call(dataset, local):
     assert not spy.sent
 
 
-@pytest.mark.parametrize("case", ["copy", "path", "remote", "duplicate", "unknown", "inactive"])
+@pytest.mark.parametrize("case", ["copy", "path", "remote", "inline", "duplicate", "unknown", "inactive"])
 def test_reject_invalid_input(dataset, case):
     raw = json.loads(dataset.read_text())
     q = raw["queries"][0]
@@ -133,6 +133,8 @@ def test_reject_invalid_input(dataset, case):
         q["search"]["imagePath"] = "queries/../candidates/item.jpg"
     elif case == "remote":
         q["search"]["imageUrl"] = "https://example.org/photo.jpg"
+    elif case == "inline":
+        q["search"]["imageBase64"] = "AA=="
     elif case == "duplicate":
         raw["queries"][1]["search"]["searchId"] = "q"
     elif case == "unknown":

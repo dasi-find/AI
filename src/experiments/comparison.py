@@ -34,7 +34,7 @@ class Dataset(BaseModel):
 
 
 def _resolve(item: SearchItem | FoundItem, directory: Path) -> bytes | None:
-    if item.imageUrl is not None or item.status.strip().upper() != "ACTIVE":
+    if item.imageUrl is not None or item.imageBase64 is not None or item.status.strip().upper() != "ACTIVE":
         raise ValueError("실험은 ACTIVE 상태의 로컬 파일만 사용합니다.")
     if item.imagePath is None:
         return None

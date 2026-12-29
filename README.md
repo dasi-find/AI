@@ -10,6 +10,8 @@
 | --- | --- |
 | 등록 전 수색카드 분석 | [텍스트 처리와 API](src/search_card_analysis.py) · [요청·응답 예시와 검증](tests/test_search_card_analysis.py) |
 | 현재 순위 API와 점수 계산 | [main.py](main.py) |
+| 비공개 사진 검증과 물건 영역 추출 | [사진 처리](src/models/inline_photo.py) · [계약 테스트](tests/test_inline_photos.py) |
+| 비슷한 후보만 다시 비교하는 실험 | [실험 9](docs/experiment9.md) |
 | 모델 설정, 임베딩 재사용, 이미지와 문장 인코딩 | [모델 묶음](src/models/bundle.py) · [SigLIP2](src/models/siglip.py) |
 | GPT Vision 특징 추출과 자체 순위 비교 | [실험 8 실행과 결과](docs/experiment8.md) · [OpenAI 연동](src/experiments/vision.py) · [비교 기준](src/experiments/comparison.py) |
 | 초기 모델과 실험 1~4 | [노트북](notebooks/) |
@@ -58,6 +60,20 @@ BE를 실행할 때 `AI_ANALYSIS_BASE_URL=http://127.0.0.1:8001`로 설정합니
 
 등록 전 분석은 후보를 생성하지 않습니다. 순위 API에는 별도 후보 목록이 필요하며
 요청 예시는 `sample_request.example.json`에서 확인할 수 있습니다.
+
+## 등록 후 사진 비교
+
+BE의 선택 기능을 켜면 `POST /v1/rankings`의 `search`와 각 후보에 사진 한 장을 `imageBase64`로 담을 수 있습니다. 접두어가 없는 표준 Base64 문자열입니다. 이 요청에서는 `imageUrl`과 `imagePath`를 함께 사용할 수 없습니다. 원본 사진, 서명 URL, 키가 로그에 남지 않게 하고 내부 네트워크 또는 루프백에서만 실행합니다. 기존 로컬 실험용 파일 경로와 주소 입력 기능이 있으므로 서버를 인터넷에 직접 공개하지 않습니다.
+
+| 범위 | 허용하는 입력 |
+| --- | --- |
+| 수색카드 | JPEG·PNG·WebP 단일 이미지, 최대 10 MiB, 2천만 픽셀 |
+| 습득물 | DATA가 변환한 JPEG, 최대 256 KiB, 긴 변 768픽셀 |
+| 요청 | 사진을 포함하면 후보 최대 30개, 순위 API 전체 본문은 최대 26 MiB |
+
+사진 방향을 바로잡고 배경색이 일정하며 물건 한 개가 뚜렷할 때만 배경을 회색으로 바꾸고 여백을 줄입니다. 여러 물건이 있거나 경계가 불분명하면 사진 전체를 사용합니다. 이 처리는 얼굴과 개인정보를 가리지 않습니다. 사진이 손상되거나 모델을 쓸 수 없으면 해당 점수는 비워 두고 나머지 항목으로 계산합니다. 사진을 첨부한 요청의 모델 버전에는 `|roi-v1`이 붙습니다. 사진 원본 대신 바이트 해시로 찾는 벡터를 프로세스 메모리에 최대 1,024건 보관합니다. 프로세스가 종료되면 캐시도 사라집니다.
+
+사진 처리와 순위 계산은 자체 모델에서 실행됩니다. GPT 재비교는 별도 실험 명령에만 있습니다.
 
 ## API와 모델 실험 구분하기
 
